@@ -1,61 +1,105 @@
+# pylint: disable=C0114,C0116
+from __future__ import annotations
 import json
 import logging
 from datetime import datetime
+from typing import Dict, List, Optional
 
-# Global variable
-stock_data = {}
+FMT = "%(asctime)s | %(levelname)s | %(message)s"
+logging.basicConfig(level=logging.INFO, format=FMT)
+log = logging.getLogger("inventory")
 
-def addItem(item="default", qty=0, logs=[]):
-    if not item:
+records: Dict[str, int] = {}
+
+
+def insert_item(name: str = "unknown", amount: int = 0, track: Optional[List[str]] = None) -> None:
+    if track is None:
+        track = []
+    if not isinstance(name, str) or not isinstance(amount, int) or not name:
         return
-    stock_data[item] = stock_data.get(item, 0) + qty
-    logs.append("%s: Added %d of %s" % (str(datetime.now()), qty, item))
+    records[name] = records.get(name, 0) + amount
+    # wrap the message to avoid a too-long single line
+    track.append(
+        f"{datetime.now()}: {amount} added to {name}"
+    )
+    log.info("Added %d of %s (now %d)", amount, name, records[name])
 
-def removeItem(item, qty):
+
+
+def delete_item(name: str, amount: int) -> None:
+    if not isinstance(name, str) or not isinstance(amount, int) or amount < 0:
+        return
+    if name not in records:
+        return
+    diff = records[name] - amount
+    if diff <= 0:
+        del records[name]
+        log.info("%s removed completely", name)
+    else:
+        records[name] = diff
+        log.info("%s reduced by %d (remaining %d)", name, amount, diff)
+
+
+def quantity_of(name: str) -> int:
+    return records.get(name, 0)
+
+
+def load_file(path: str = "inventory.json") -> None:
     try:
-        stock_data[item] -= qty
-        if stock_data[item] <= 0:
-            del stock_data[item]
-    except:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        records.clear()
+        return
+    except json.JSONDecodeError:
+        records.clear()
+        return
+    if isinstance(data, dict):
+        cleaned: Dict[str, int] = {}
+        for k, v in data.items():
+            try:
+                cleaned[str(k)] = int(v)
+            except (ValueError, TypeError):
+                continue
+        records.clear()
+        records.update(cleaned)
+
+
+def save_file(path: str = "inventory.json") -> None:
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(records, f, indent=2)
+    except OSError:
         pass
 
-def getQty(item):
-    return stock_data[item]
 
-def loadData(file="inventory.json"):
-    f = open(file, "r")
-    global stock_data
-    stock_data = json.loads(f.read())
-    f.close()
+def report() -> None:
+    if not records:
+        print("No items.")
+        return
+    for k, v in records.items():
+        print(f"{k}: {v}")
 
-def saveData(file="inventory.json"):
-    f = open(file, "w")
-    f.write(json.dumps(stock_data))
-    f.close()
 
-def printData():
-    print("Items Report")
-    for i in stock_data:
-        print(i, "->", stock_data[i])
+def below_limit(limit: int = 5) -> List[str]:
+    if not isinstance(limit, int) or limit < 0:
+        limit = 5
+    return [k for k, v in records.items() if v < limit]
 
-def checkLowItems(threshold=5):
-    result = []
-    for i in stock_data:
-        if stock_data[i] < threshold:
-            result.append(i)
-    return result
 
-def main():
-    addItem("apple", 10)
-    addItem("banana", -2)
-    addItem(123, "ten")  # invalid types, no check
-    removeItem("apple", 3)
-    removeItem("orange", 1)
-    print("Apple stock:", getQty("apple"))
-    print("Low items:", checkLowItems())
-    saveData()
-    loadData()
-    printData()
-    eval("print('eval used')")  # dangerous
+def main() -> None:
+    logs: List[str] = []
+    insert_item("apple", 10, logs)
+    insert_item("banana", 2, logs)
+    insert_item(101, "ten", logs)
+    delete_item("apple", 3)
+    delete_item("orange", 1)
+    print("Apple stock:", quantity_of("apple"))
+    print("Low stock:", below_limit())
+    save_file()
+    load_file()
+    report()
 
-main()
+
+if __name__ == "__main__":
+    main()
